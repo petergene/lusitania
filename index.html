@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RMS Lusitania · 1915 3D Sinking &amp; Seafloor Wreck Simulation</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.min.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="sim-canvas"></canvas>
+
+    <!-- Floating 3D-projected POI markers -->
+    <div id="poi-overlay" aria-hidden="false"></div>
+
+    <!-- ROV Dive reticle & depth cue -->
+    <div id="rov-overlay" class="hidden">
+      <div class="rov-reticle">
+        <span class="reticle-h"></span>
+        <span class="reticle-v"></span>
+      </div>
+      <div class="rov-hint">
+        <span><strong>WASD</strong> Move</span>
+        <span><strong>Q / E</strong> Depth</span>
+        <span><strong>Drag</strong> Look</span>
+        <span><strong>Shift</strong> Turbo</span>
+        <span><strong>L</strong> Lights</span>
+        <span><strong>P</strong> Sonar</span>
+      </div>
+    </div>
+
+    <!-- Orbit controls hint -->
+    <div id="orbit-overlay" class="hidden">
+      <div class="rov-hint">
+        <span><strong>WASD</strong> Pan</span>
+        <span><strong>Q / E</strong> Depth</span>
+        <span><strong>Drag</strong> Orbit</span>
+        <span><strong>Scroll</strong> Zoom</span>
+        <span><strong>Shift</strong> Fast</span>
+      </div>
+    </div>
+
+    <!-- Main HUD -->
+    <div id="hud">
+      <!-- Top Row -->
+      <header class="hud-top">
+        <section class="panel narrative-card">
+          <div class="title-row">
+            <h1>RMS LUSITANIA &middot; 1915</h1>
+            <span id="clock-badge" class="badge clock-badge">14:09:25</span>
+          </div>
+          <div class="phase-row">
+            <span id="phase-badge" class="phase-pill">Torpedo Fired</span>
+            <span id="depth-zone-badge" class="zone-pill">Surface · Irish Sea</span>
+          </div>
+          <p id="phase-narrative" class="narrative-text"></p>
+        </section>
+
+        <div class="top-controls">
+          <div class="segmented" role="group" aria-label="Camera Mode">
+            <button data-cam-mode="cinematic" class="seg-btn active">Cinematic</button>
+            <button data-cam-mode="orbit" class="seg-btn">Orbit</button>
+            <button data-cam-mode="rov" class="seg-btn">ROV Dive</button>
+          </div>
+
+          <button id="btn-explore-wreck" class="primary-cta">
+            Explore Seafloor Wreck
+          </button>
+
+          <div class="utility-btns">
+            <button id="btn-audio" class="icon-btn" title="Toggle Audio">Audio Off</button>
+            <button id="btn-hud-toggle" class="icon-btn" title="Hide/Show HUD (H)">Hide HUD</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Left Collapsible 6-DOF Physics & Flooding Lab -->
+      <aside id="physics-panel" class="panel physics-card">
+        <div class="inspector-header">
+          <span>6-DOF Physics &amp; Flooding Lab</span>
+          <button id="btn-collapse-physics" class="mini-btn" title="Collapse Panel">&minus;</button>
+        </div>
+        <div class="physics-body">
+          <div class="hydro-stats">
+            <div class="hydro-stat">
+              <span class="hydro-label">Floodwater</span>
+              <span id="phy-flood" class="hydro-val">0 t</span>
+              <span id="phy-flood-rate" class="hydro-sub">0 t/min</span>
+            </div>
+            <div class="hydro-stat">
+              <span class="hydro-label">Net Buoyancy</span>
+              <span id="phy-buoy" class="hydro-val">+0 t</span>
+            </div>
+            <div class="hydro-stat">
+              <span class="hydro-label">Sink Time</span>
+              <span id="phy-sink-time" class="hydro-val">17m 45s</span>
+            </div>
+          </div>
+
+          <div class="cutaway-wrap">
+            <div class="cutaway-legend">
+              <span>STERN &larr;</span>
+              <span>Flooding (Top: Port &middot; Bot: Stbd)</span>
+              <span>&rarr; BOW</span>
+            </div>
+            <svg id="compartment-svg" viewBox="-122 -18 244 36" aria-label="Compartment Flooding Diagram"></svg>
+          </div>
+
+          <div class="whatif-section">
+            <div class="whatif-row">
+              <span class="whatif-label">Secondary Blast</span>
+              <div class="whatif-seg" role="group" aria-label="Secondary Explosion">
+                <button class="whatif-btn active" data-sec="historical">Historical</button>
+                <button class="whatif-btn" data-sec="minor">Minor</button>
+                <button class="whatif-btn" data-sec="none">None</button>
+              </div>
+            </div>
+            <div class="whatif-toggles">
+              <button id="btn-portholes" class="tool-btn active">Portholes: Open (1915)</button>
+              <button id="btn-crossflood" class="tool-btn">Cross-Flood: Off (1915)</button>
+            </div>
+            <button id="btn-reset-scenario" class="mini-reset-btn">Reset 1915 Historical</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right Collapsible Wreck & POI Inspector -->
+      <aside id="inspector-panel" class="panel inspector-card">
+        <div class="inspector-header">
+          <span>Wreck &amp; Ship Inspector</span>
+          <button id="btn-collapse-inspector" class="mini-btn" title="Collapse Panel">&minus;</button>
+        </div>
+        <div class="inspector-body">
+          <div class="poi-list" id="poi-list">
+            <button class="poi-btn" data-poi="breach">Bow Breach</button>
+            <button class="poi-btn" data-poi="bridge">Bridge</button>
+            <button class="poi-btn" data-poi="funnels">Cunard Funnels</button>
+            <button class="poi-btn" data-poi="boats">Boat Deck</button>
+            <button class="poi-btn" data-poi="stern">Stern &amp; Propellers</button>
+            <button class="poi-btn" data-poi="u20">SM U-20</button>
+            <button class="poi-btn active" data-poi="overview">Overview</button>
+          </div>
+
+          <div class="poi-detail">
+            <h2 id="poi-title">RMS Lusitania · Full Vessel Overview</h2>
+            <p id="poi-desc"></p>
+          </div>
+
+          <div class="wreck-tools">
+            <div class="tool-row">
+              <button id="btn-lights" class="tool-btn">ROV Lights [L]</button>
+              <button id="btn-sonar" class="tool-btn">Sonar Ping [P]</button>
+            </div>
+            <div class="tool-row">
+              <button id="btn-markers" class="tool-btn active">POI Markers [M]</button>
+              <button id="btn-decay" class="tool-btn">State: 1915 Fresh</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Bottom Telemetry & Timeline -->
+      <footer class="panel timeline-bar">
+        <div class="telemetry-strip">
+          <div class="telem-item">
+            <span class="telem-label">Since Strike</span>
+            <span id="tel-elapsed" class="telem-val">T-00:35</span>
+          </div>
+          <div class="telem-item">
+            <span class="telem-label">Cam Depth</span>
+            <span id="tel-cam-depth" class="telem-val">0.0 m</span>
+          </div>
+          <div class="telem-item">
+            <span class="telem-label">List (Stbd)</span>
+            <span id="tel-list" class="telem-val">0.0&deg;</span>
+          </div>
+          <div class="telem-item">
+            <span class="telem-label">Pitch</span>
+            <span id="tel-pitch" class="telem-val">0.0&deg;</span>
+          </div>
+          <div class="telem-item">
+            <span class="telem-label">Keel Depth</span>
+            <span id="tel-keel" class="telem-val">10.2 m</span>
+          </div>
+          <div class="telem-item">
+            <span class="telem-label">Speed</span>
+            <span id="tel-speed" class="telem-val">18.0 kt</span>
+          </div>
+        </div>
+
+        <div class="scrubber-wrap">
+          <div id="phase-markers" class="phase-markers"></div>
+          <input
+            id="timeline-slider"
+            type="range"
+            min="0"
+            max="1235"
+            step="0.5"
+            value="0"
+            aria-label="Simulation Timeline"
+          />
+        </div>
+
+        <div class="transport-row">
+          <div class="transport-left">
+            <button id="btn-play" class="ctrl-btn primary">Pause</button>
+            <button id="btn-reset" class="ctrl-btn">Reset</button>
+            <div class="speed-group">
+              <button class="speed-btn active" data-speed="1">1&times;</button>
+              <button class="speed-btn" data-speed="5">5&times;</button>
+              <button class="speed-btn" data-speed="10">10&times;</button>
+              <button class="speed-btn" data-speed="30">30&times;</button>
+            </div>
+          </div>
+          <div class="time-readout">
+            <span id="sim-time-readout">00:00 / 20:35 (18:00 to sink)</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <button id="btn-hud-restore" class="hud-restore hidden">Show HUD [H]</button>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
